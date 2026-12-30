@@ -1092,17 +1092,17 @@ impl Default for General {
             name: String::new(),
             size: 100.0,
             replace_taskbar: true,
-            win_key: true,
-            alt_tab: true,
-            media_keys: true,
-            clips_key: true,
-            search_key: true,
+            win_key: false,
+            alt_tab: false,
+            media_keys: false,
+            clips_key: false,
+            search_key: false,
             clock: Clock::Auto,
             week: Week::Auto,
             calendar: Calendar::Gregorian,
             second_calendar: Calendar::Off,
             welcomed: false,
-            updates: true,
+            updates: false,
         }
     }
 }
@@ -1227,7 +1227,7 @@ impl Default for Home {
             timer: true,
             stash: true,
             todo: true,
-            notifications: true,
+            notifications: false,
             calendar: true,
             focus_minutes: 25,
             break_minutes: 0,
@@ -1253,7 +1253,7 @@ impl Default for SearchCfg {
             start_at: StartAt::Pill,
             start_size: StartSize::Normal,
             pinned: true,
-            recent: true,
+            recent: false,
             places: false,
             all_apps: true,
             apps_as: AppsAs::Grid,
@@ -1279,18 +1279,18 @@ impl Default for Alerts {
         Self {
             do_not_disturb: false,
             quiet_shared: true,
-            in_pill: true,
+            in_pill: false,
             card: Corner::Off,
             only_ours: false,
             flashing: false,
             screen: TellOn::All,
-            codes: true,
+            codes: false,
             over_full: false,
             seconds: 6,
             agents: Agents::Off,
             copilot: Agents::Off,
             opencode: Agents::Off,
-            shots: true,
+            shots: false,
             downloads: false,
             muted: vec![],
             no_flash: vec![],
@@ -1304,16 +1304,16 @@ impl Default for Games {
 }
 impl Default for Feeds {
     fn default() -> Self {
-        Self { github: String::new(), calendars: vec![], clipboard: true, skip_secrets: true, forget_days: 0, remember: Stash::OTHERS }
+        Self { github: String::new(), calendars: vec![], clipboard: false, skip_secrets: true, forget_days: 0, remember: Stash::OTHERS }
     }
 }
 
 impl Default for Ai {
     fn default() -> Self {
         Self {
-            t3: true,
-            claude: true,
-            codex: true,
+            t3: false,
+            claude: false,
+            codex: false,
             ask_claude: false,
             ask_codex: false,
             orca: false,
@@ -1491,6 +1491,19 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sensitive_features_require_opt_in() {
+        for c in [Config::default(), Config::parse("[ai]\nwarn = true")] {
+            let g = &c.general;
+            assert!(!(g.updates || g.win_key || g.alt_tab || g.media_keys || g.clips_key || g.search_key || c.pill.changes));
+            assert!(!(c.reads_notifications() || c.feeds.clipboard || c.alerts.shots || c.search.recent));
+            assert!(c.feeds.skip_secrets);
+            let ai = &c.ai;
+            assert!(!(ai.t3 || ai.claude || ai.codex || ai.orca || ai.ask_claude || ai.ask_codex));
+        }
+        let c = Config::parse("[general]\nupdates = true\n[feeds]\nclipboard = true\n[ai]\ncodex = true");
+        assert!(c.general.updates && c.feeds.clipboard && c.ai.codex);
+    }
     #[test]
     fn a_reset_touches_only_what_it_names() {
         let mut c = Config::default();

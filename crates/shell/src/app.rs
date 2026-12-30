@@ -451,7 +451,7 @@ impl App {
         st.habits = store::load(&file(HABITS));
         st.contrast = util::contrast();
         st.battery = power::battery();
-        st.claude_ready = crate::install::claude_ready();
+        st.claude_ready = st.cfg.ai.claude && crate::install::claude_ready();
         st.autostart = crate::install::autostart();
         st.installed = crate::install::installed();
         media::quiet(&st.cfg.pill.quiet);
@@ -2641,7 +2641,7 @@ impl App {
         let now = util::now();
         let secs = now - self.used.1;
         self.used.1 = now;
-        if self.visible && (1..=300).contains(&secs) && util::idle_seconds() < 180 && !self.used.0.is_empty() {
+        if self.st.cfg.bar.zone(Island::ScreenTime).is_some() && self.visible && (1..=300).contains(&secs) && util::idle_seconds() < 180 && !self.used.0.is_empty() {
             let id = self.used.0.clone();
             self.st.screen.add(self.st.today(), &id, secs);
             self.unsaved.screen = true;
@@ -2842,7 +2842,7 @@ impl App {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.st.autostart = crate::install::autostart();
-                self.st.claude_ready = crate::install::claude_ready();
+                self.st.claude_ready = self.st.cfg.ai.claude && crate::install::claude_ready();
             }
             _ => {}
         }
@@ -3494,6 +3494,9 @@ impl App {
         let now = self.st.cfg.clone();
         if was == now {
             return;
+        }
+        if was.bar.zone(Island::ScreenTime).is_none() && now.bar.zone(Island::ScreenTime).is_some() {
+            self.used.1 = util::now();
         }
         self.unsaved.config = true;
         self.after(Tick::Save, 400);

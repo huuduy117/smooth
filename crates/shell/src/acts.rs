@@ -743,7 +743,7 @@ impl App {
                     });
                 }
                 self.after(Tick::Limits, 0);
-                self.st.claude_ready = crate::install::claude_ready();
+                self.st.claude_ready = self.st.cfg.ai.claude && crate::install::claude_ready();
                 self.dirty |= topic::VIEW | topic::LIMITS;
             }
             Act::LookForUpdate => self.look_for_update(),
