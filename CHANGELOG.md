@@ -3,6 +3,15 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.2
+
+### Privacy
+
+- New installations start with clipboard history, screenshot alerts, notification access, login code detection,
+  recent files, global keyboard shortcuts and AI usage tracking turned off. Existing saved preferences still apply.
+- Smooth records app usage time only while the Screen time widget is on the bar.
+- Automatic update checks are off by default. Manual and optional periodic checks use huuduy117/smooth releases.
+
 ## 0.7.1
 
 ### Fixed
