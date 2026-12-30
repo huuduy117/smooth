@@ -104,6 +104,7 @@ pub enum Msg {
     /// The last files of the app whose menu was opened.
     Documents(u64, Vec<String>),
     Files(String, Vec<os::files::Hit>),
+    Everything(String, Option<Vec<os::files::Hit>>),
     Weather(u64, Option<Weather>),
     Towns(u64, Vec<Town>),
     /// Latitude and longitude of this computer, if Windows tells.
@@ -421,6 +422,14 @@ pub fn forget_recent(link: &Link, path: String) {
 pub fn wallpapers(link: &Link) {
     let link = link.clone();
     thread("wallpapers", move || link.send(Msg::Wallpapers(os::wallpaper::choices(60))));
+}
+
+pub fn everything(link: &Link, query: String) {
+    let link = link.clone();
+    thread("everything", move || {
+        let hits = os::files::everything(&query, crate::views::start::ROWS);
+        link.send(Msg::Everything(query, hits));
+    });
 }
 
 static QUERY: AtomicU64 = AtomicU64::new(0);

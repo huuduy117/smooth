@@ -420,6 +420,7 @@ pub struct General {
     pub clips_key: bool,
     /// Win+S opens our search, not that of Windows.
     pub search_key: bool,
+    pub alt_space: bool,
     pub clock: Clock,
     pub week: Week,
     /// What months, days and years are counted by.
@@ -1097,6 +1098,7 @@ impl Default for General {
             media_keys: false,
             clips_key: false,
             search_key: false,
+            alt_space: false,
             clock: Clock::Auto,
             week: Week::Auto,
             calendar: Calendar::Gregorian,
@@ -1495,7 +1497,7 @@ mod tests {
     fn sensitive_features_require_opt_in() {
         for c in [Config::default(), Config::parse("[ai]\nwarn = true")] {
             let g = &c.general;
-            assert!(!(g.updates || g.win_key || g.alt_tab || g.media_keys || g.clips_key || g.search_key || c.pill.changes));
+            assert!(!(g.updates || g.win_key || g.alt_tab || g.media_keys || g.clips_key || g.search_key || g.alt_space || c.pill.changes));
             assert!(!(c.reads_notifications() || c.feeds.clipboard || c.alerts.shots || c.search.recent));
             assert!(c.feeds.skip_secrets);
             let ai = &c.ai;

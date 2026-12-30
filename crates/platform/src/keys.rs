@@ -22,6 +22,7 @@ pub enum Key {
     Notifications,
     Tray,
     Search,
+    Everything,
     /// Win+V: what was copied.
     Clips,
     /// Ctrl+Win+V: the volume of each app, and where the sound goes.
@@ -56,6 +57,7 @@ pub static SAME_APP: AtomicBool = AtomicBool::new(false);
 pub static VOLUME: AtomicBool = AtomicBool::new(false);
 pub static CLIPS: AtomicBool = AtomicBool::new(false);
 pub static SEARCH: AtomicBool = AtomicBool::new(false);
+pub static ALT_SPACE: AtomicBool = AtomicBool::new(false);
 pub static NOTES: AtomicBool = AtomicBool::new(false);
 /// Whether anybody wants to know of `Key::Language`: 1 for another language, 2 also for another way to write the same one.
 pub static LANGUAGE: AtomicU8 = AtomicU8::new(0);
@@ -145,6 +147,7 @@ struct On {
     volume: bool,
     clips: bool,
     search: bool,
+    alt_space: bool,
     notes: bool,
     switching: bool,
     /// This is the key above Tab, and Alt with it is ours. What it types depends on the keyboard.
@@ -336,8 +339,17 @@ impl Machine {
             // Holding the key does not close one after the other.
             return Verdict { swallow: true, mask: false, key: (down && !(was && k == VK_DELETE)).then_some(Key::SwitchKey(k.0)) };
         }
+        let ctrl = self.down[VK_LCONTROL.0 as usize] || self.down[VK_RCONTROL.0 as usize];
+        if v == VK_SPACE && down {
+            if was && self.eaten[VK_SPACE.0 as usize] {
+                return Verdict { swallow: true, ..out };
+            }
+            if !was && on.alt_space && self.alt && self.down[VK_LMENU.0 as usize] && !self.down[VK_RMENU.0 as usize] && !self.win && !self.shift && !ctrl {
+                self.alt_kept = true;
+                return Verdict { swallow: true, mask: false, key: Some(Key::Everything) };
+            }
+        }
         if self.win {
-            let ctrl = self.down[VK_LCONTROL.0 as usize] || self.down[VK_RCONTROL.0 as usize];
             if !self.alt && ctrl && !self.shift && vk == 0x56 && on.win {
                 self.kept = true;
                 return Verdict { swallow: true, mask: down && !was, key: (down && !was).then_some(Key::Sound) };
@@ -516,6 +528,7 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     volume: VOLUME.load(Relaxed),
                     clips: CLIPS.load(Relaxed),
                     search: SEARCH.load(Relaxed),
+                    alt_space: ALT_SPACE.load(Relaxed),
                     notes: NOTES.load(Relaxed),
                     switching: SWITCHING.load(Relaxed),
                     // By its place on the keyboard.
@@ -625,8 +638,21 @@ pub fn stop() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const ALL: On =
-        On { win_only: false, win: true, their_start: false, alt_tab: true, volume: true, clips: true, search: true, notes: true, switching: false, above_tab: false, deaf: false, locked: false };
+    const ALL: On = On {
+        win_only: false,
+        win: true,
+        their_start: false,
+        alt_tab: true,
+        volume: true,
+        clips: true,
+        search: true,
+        alt_space: true,
+        notes: true,
+        switching: false,
+        above_tab: false,
+        deaf: false,
+        locked: false,
+    };
     fn run(m: &mut Machine, on: &On, keys: &[(u16, bool)]) -> Vec<Verdict> {
         keys.iter().map(|k| m.step(k.0, k.1, on, 0, false)).collect()
     }
@@ -779,6 +805,18 @@ mod tests {
         assert_eq!(v[1], Verdict { swallow: true, mask: true, key: Some(Key::System) });
         assert!(v[2].swallow && v[3].swallow && v[2..].iter().all(|v| v.key.is_none()));
         assert_eq!(run(&mut Machine::default(), &On { win: false, ..ALL }, &[(LWIN, true), (VK_X.0, true)])[1], Verdict::default());
+    }
+    #[test]
+    fn left_alt_space_opens_search_once() {
+        let space = VK_SPACE.0;
+        let v = run(&mut Machine::default(), &ALL, &[(ALT, true), (space, true), (ALT, false), (space, true), (space, false)]);
+        assert_eq!(v[1].key, Some(Key::Everything));
+        assert!(v[1].swallow && v[2].mask && v[3].swallow && v[4].swallow);
+        assert!(v[2..].iter().all(|v| v.key.is_none()));
+        for (on, alt) in [(On { alt_space: false, ..ALL }, ALT), (ALL, VK_RMENU.0)] {
+            let v = run(&mut Machine::default(), &on, &[(alt, true), (space, true), (space, false), (alt, false)]);
+            assert!(v.iter().all(|v| *v == Verdict::default()));
+        }
     }
     #[test]
     fn win_n_opens_notifications() {

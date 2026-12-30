@@ -422,6 +422,25 @@ fn list(ui: &mut Ui, mut a: Rect) {
     }
 }
 
+pub fn everything_size(st: &State, ctx: Ctx) -> (f32, f32) {
+    let rows = st.results.len().min(ROWS).max(usize::from(!st.everything_status.is_empty()));
+    let list = if rows == 0 { 0.0 } else { 12.0 + ROW * rows as f32 };
+    (640.0f32.min(ctx.w - 24.0), PAD * 2.0 + 48.0 + list)
+}
+
+pub fn everything(ui: &mut Ui) {
+    let mut a = ui.p.area().inset(PAD, PAD);
+    ui.field(a.cut_top(48.0), Field::Search, "Everything", Some(g::SEARCH), 15.0);
+    a.cut_top(12.0);
+    if ui.st.results.is_empty() {
+        if !ui.st.everything_status.is_empty() {
+            ui.center(ui.st.everything_status, a, 13.0, 400, ui.c.dim);
+        }
+    } else {
+        result_rows(ui, a);
+    }
+}
+
 fn results(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let mut foot = a.cut_bottom(20.0);
@@ -441,32 +460,7 @@ fn results(ui: &mut Ui, mut a: Rect) {
         ui.empty(a, g::SEARCH, tr("Nothing found"), st.draft(Field::Search));
         return;
     }
-    for (i, h) in st.results.iter().take(ROWS).enumerate() {
-        let r = a.cut_top(ROW);
-        let q = r.inset(0.0, 1.5);
-        if i == st.selected {
-            ui.out.ring = Some((q, 13.0));
-        }
-        let s = ui.spot(q, &format!("{}. {}", h.title, h.kind), 13.0, Act::Result(i));
-        s.role = Role::Radio(i == st.selected);
-        s.alt = match (&h.act, &h.icon) {
-            (Act::Launch(id), _) => Act::Open(What::Menu(Menu::StartApp(id.clone()))),
-            (_, IconRef::File(p)) => Act::Open(What::Menu(Menu::File(p.clone()))),
-            _ => Act::None,
-        };
-        let mut r = q.inset(10.0, 0.0);
-        ui.picture(&h.icon, r.cut_left(30.0).center(28.0, 28.0));
-        r.cut_left(12.0);
-        let w = ui.p.measure(h.kind, 11.5, 400) + 4.0;
-        ui.right(h.kind, r.cut_right(w), 11.5, 400, c.faint);
-        r.cut_right(8.0);
-        if h.sub.is_empty() {
-            ui.text(&h.title, r, 13.5, 600, c.text);
-        } else {
-            ui.text(&h.title, rect(r.x, r.y + 5.0, r.w, 20.0), 13.5, 600, c.text);
-            ui.text(&h.sub, rect(r.x, r.y + 24.0, r.w, 17.0), 11.5, 400, c.dim);
-        }
-    }
+    result_rows(ui, a);
     let Some(h) = st.results.get(st.selected) else { return };
     ui.card(side);
     side = side.inset(14.0, 16.0);
@@ -496,6 +490,36 @@ fn results(ui: &mut Ui, mut a: Rect) {
     }
 }
 
+fn result_rows(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    for (i, h) in st.results.iter().take(ROWS).enumerate() {
+        let r = a.cut_top(ROW);
+        let q = r.inset(0.0, 1.5);
+        if i == st.selected {
+            ui.out.ring = Some((q, 13.0));
+        }
+        let s = ui.spot(q, &format!("{}. {}", h.title, h.kind), 13.0, Act::Result(i));
+        s.role = Role::Radio(i == st.selected);
+        s.alt = match (&h.act, &h.icon) {
+            (Act::Launch(id), _) => Act::Open(What::Menu(Menu::StartApp(id.clone()))),
+            (_, IconRef::File(p)) => Act::Open(What::Menu(Menu::File(p.clone()))),
+            _ => Act::None,
+        };
+        let mut r = q.inset(10.0, 0.0);
+        ui.picture(&h.icon, r.cut_left(30.0).center(28.0, 28.0));
+        r.cut_left(12.0);
+        let w = ui.p.measure(h.kind, 11.5, 400) + 4.0;
+        ui.right(h.kind, r.cut_right(w), 11.5, 400, c.faint);
+        r.cut_right(8.0);
+        if h.sub.is_empty() {
+            ui.text(&h.title, r, 13.5, 600, c.text);
+        } else {
+            ui.text(&h.title, rect(r.x, r.y + 5.0, r.w, 20.0), 13.5, 600, c.text);
+            ui.text(&h.sub, rect(r.x, r.y + 24.0, r.w, 17.0), 11.5, 400, c.dim);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -503,6 +527,20 @@ mod tests {
 
     fn state(cfg: Config) -> State {
         State::new(cfg, smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None })
+    }
+
+    #[test]
+    fn everything_only_grows_for_its_own_results_or_status() {
+        let mut st = state(Config::default());
+        let ctx = Ctx { apps: 0, monitor: 0, w: 1280.0, h: 720.0 };
+        st.taskbar_pins.push("notes".into());
+        let bar = everything_size(&st, ctx);
+        assert_eq!(bar.1, 2.0 * PAD + 48.0);
+        st.everything_status = "Nothing found";
+        assert_eq!(everything_size(&st, ctx).1, bar.1 + 12.0 + ROW);
+        let file = smooth_platform::files::Hit { name: "notes.txt".into(), path: r"C:\notes.txt".into(), folder: false };
+        st.results = vec![crate::search::file_hit(&file); ROWS + 1];
+        assert_eq!(everything_size(&st, ctx), (bar.0, bar.1 + 12.0 + ROW * ROWS as f32));
     }
 
     #[test]

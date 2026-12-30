@@ -37,6 +37,7 @@ pub enum What {
     /// The whole month, which the clock can open.
     Calendar,
     Start,
+    Everything,
     StartFolder(u32),
     Code,
     /// What was copied, to choose from.
@@ -749,6 +750,7 @@ pub struct State {
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
     pub results: Vec<Hit>,
+    pub everything_status: &'static str,
     pub start_folder: Option<u32>,
     /// The folders that are open in the list of all apps.
     pub open_folders: std::collections::BTreeSet<String>,
@@ -946,6 +948,7 @@ impl State {
             drafts: Default::default(),
             field: None,
             results: vec![],
+            everything_status: "",
             start_folder: None,
             open_folders: Default::default(),
             pin_drag: None,

@@ -110,6 +110,7 @@ pub enum Tick {
     Hop,
     Switcher,
     Apps,
+    Everything,
     Files,
     Towns,
     Rescan,
@@ -1048,9 +1049,12 @@ impl App {
                     self.after(Tick::Apps, ms);
                 }
             }
+            Tick::Everything => self.key(keys::Key::Everything),
             Tick::Files => {
                 let q = self.st.draft(Field::Search).trim().to_string();
-                if self.st.cfg.search.files && q.chars().count() >= 2 {
+                if self.panel() == Some(&What::Everything) && !q.is_empty() {
+                    jobs::everything(&self.link, q);
+                } else if self.panel() == Some(&What::Start) && self.st.cfg.search.files && q.chars().count() >= 2 {
                     jobs::files(&self.link, q, self.st.cfg.search.everything);
                 }
             }
@@ -1565,6 +1569,8 @@ impl App {
     pub fn message(&mut self, m: Msg) {
         let st = &mut self.st;
         match m {
+            // Let Windows finish dispatching Alt+Space before taking keyboard focus.
+            Msg::Key(keys::Key::Everything) => self.later(Tick::Everything, 50),
             Msg::Key(k) => self.key(k),
             Msg::Players(players) => {
                 st.players = players;
@@ -1832,8 +1838,16 @@ impl App {
                     self.dirty |= topic::VIEW;
                 }
             }
+            Msg::Everything(q, hits) => {
+                if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Everything) && st.draft(Field::Search).trim() == q {
+                    st.everything_status = if hits.is_some() { tr("Nothing found") } else { tr("Not available") };
+                    st.results = hits.unwrap_or_default().iter().map(crate::search::file_hit).collect();
+                    st.selected = 0;
+                    self.dirty |= topic::SEARCH;
+                }
+            }
             Msg::Files(q, v) => {
-                if st.draft(Field::Search).trim() == q {
+                if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Start) && st.draft(Field::Search).trim() == q {
                     st.results.retain(|h| !matches!(h.icon, IconRef::File(_)));
                     st.results.extend(v.iter().map(crate::search::file_hit));
                     crate::search::sort(&mut st.results);
@@ -2257,10 +2271,11 @@ impl App {
         let clips = g.clips_key && self.st.cfg.feeds.clipboard;
         keys::CLIPS.store(on && clips, Relaxed);
         keys::SEARCH.store(g.search_key, Relaxed);
+        keys::ALT_SPACE.store(on && g.alt_space, Relaxed);
         keys::NOTES.store(on && self.st.cfg.home.notifications, Relaxed);
         let locks = self.st.cfg.pill.changes;
         keys::LOCKS.store(on && locks, Relaxed);
-        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips || locks) {
+        if win_only || alt_tab || on && (g.win_key || g.alt_space || g.media_keys || clips || locks) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
@@ -2778,14 +2793,18 @@ impl App {
             tray::ask_again();
         }
         match w {
-            What::Start => {
+            What::Start | What::Everything => {
                 self.st.start_folder = None;
                 self.st.drafts.insert(Field::Search, TextBox::default());
                 (self.st.results, self.st.selected) = (vec![], 0);
+                self.set_field(Some(Field::Search));
+                if *w == What::Everything {
+                    self.st.everything_status = "";
+                    return;
+                }
                 self.st.can_hibernate = util::session::can_hibernate();
                 self.st.open_folders.clear();
                 self.st.user_picture = util::account_picture();
-                self.set_field(Some(Field::Search));
                 self.refresh_apps();
                 if self.st.cfg.search.recent {
                     jobs::recent(&self.link);
@@ -3521,7 +3540,7 @@ impl App {
         let g = |c: &Config| {
             let g = &c.general;
             let hides: Vec<Hide> = self.st.displays.iter().map(|d| c.bar.hide_on(&d.key)).collect();
-            let keys = (g.win_key, c.search.windows_start, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, g.search_key);
+            let keys = (g.win_key, c.search.windows_start, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, g.search_key, g.alt_space);
             (hides, g.replace_taskbar, keys, c.home.notifications, c.bar.reserve_space, c.bar.hide, c.bar.backing)
         };
         if g(&was) != g(&now) {
