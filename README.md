@@ -8,8 +8,9 @@
 Smooth takes the place of the taskbar, the Start menu, Alt+Tab and the quick settings. It is one native program
 written in Rust, drawn by the compositor that Windows itself uses. No browser engine, no background service, no account.
 
-> **State: 0.7, early.** It runs, and it is careful with your taskbar, but it is young, so expect
-> rough edges. `smooth --try` starts it next to the normal taskbar and changes nothing.
+> **[Smooth 0.7.3](https://github.com/huuduy117/smooth/releases/tag/v0.7.3)** adds [Antigravity limits](#antigravity-limits)
+> and [file search with Everything](#file-search-with-everything). Both are off by default.
+> Smooth is still in early development. Run `smooth.exe --try` to try the bar alongside the Windows taskbar without taking over shortcuts.
 
 <p align="center"><a href="https://discord.gg/ypYdthMUR6"><img src="docs/images/discord.webp" width="100%" alt="Join us on Discord: get help, show your desktop, talk to the people who build it"></a></p>
 
@@ -62,11 +63,10 @@ searched with the engine you like, or with an address of your own.
 **On a touch screen** a tap is a click, a finger that rests opens the menu, and lists scroll with it and go on when they are pushed.
 Tapping a text field calls the keyboard of Windows, and the bar and its panels move above it.
 
-**AI plan limits** of all your accounts are one small mark on the bar, a ring for each that empties as the plan is used,
-quiet until little is left. A click shows how much of every limit is left, when it starts over, and whether it will last at
-this pace. Those who want more on the bar can have a ring with the symbol of the service for each account, numbers, names, and the session together
-with the week. With many accounts the panel can put those of one service together. The numbers come from what other programs keep on your computer: [T3 Code](https://github.com/pingdotgg/t3code)
-(every account you use in it, also when it works in WSL), the Claude app, Claude Code, Codex, Antigravity, Orca, or [any file or address of your own](#limits-from-anywhere).
+**AI plan limits** show how much you have left as rings or percentages on the bar. Click to see reset times and whether
+your allowance will last at the current pace. You can group accounts by service in the panel and choose which ones appear on the bar.
+Under *Settings → AI limits*, choose [T3 Code](https://github.com/pingdotgg/t3code) (including accounts in WSL), the Claude app,
+Claude Code, Codex, [Antigravity](#antigravity-limits), Orca or [a file or address of your own](#limits-from-anywhere).
 
 **Agents.** If you let several of them work in T3 Code, the pill can tell you when one is done, has a question or needs your
 permission, and a click opens that thread. Sessions of GitHub Copilot, in its app or in a terminal, and those of OpenCode or OpenChamber can do the same. Off until you switch it on
@@ -96,9 +96,22 @@ Magyar, Nederlands, Norsk bokmål, Polski, Português, Română, Slovenčina, Sl
 from right to left. Smooth follows the display language of Windows, or the one you choose under *Settings → General*. A better word or another
 language is [a small change](CONTRIBUTING.md#languages).
 
+### File search with Everything
+
+Start [Everything](https://www.voidtools.com/) and turn on *Settings → Shortcuts → Left Alt + Space*.
+Press <kbd>Left Alt</kbd>+<kbd>Space</kbd> and type a file name. This panel shows only results from Everything.
+Use the arrow keys to select a result and <kbd>Enter</kbd> to open it. Press the shortcut again to close the panel.
+The shortcut works independently of the Everything setting for Start search. In `config.toml`, its switch is
+`alt_space = true` under `[general]`.
+
+### Shortcuts
+
+Global shortcuts are off by default. Choose which ones Smooth handles under *Settings → Shortcuts*.
+
 | Keys | |
 |---|---|
 | <kbd>Win</kbd> or <kbd>Ctrl</kbd>+<kbd>Esc</kbd> | Start and search; <kbd>→</kbd> at the end of what you typed reaches the buttons of the chosen result |
+| <kbd>Left Alt</kbd>+<kbd>Space</kbd> | open or close [file search with Everything](#file-search-with-everything) |
 | <kbd>Win</kbd>+<kbd>1</kbd>…<kbd>9</kbd> | that app on the bar; with <kbd>Shift</kbd> a new window |
 | <kbd>Win</kbd>+<kbd>A</kbd> | quick settings |
 | <kbd>Win</kbd>+<kbd>X</kbd>, or a right click on Start | the tools of Windows, a terminal, and shutting down |
@@ -118,8 +131,6 @@ language is [a small change](CONTRIBUTING.md#languages).
 | drop a program or a shortcut between the apps | it is pinned there |
 | right click | menu; <kbd>Shift</kbd>+right click on a notification-area icon to pin it, unpin it or end its program |
 | <kbd>Shift</kbd>+*Restart* | restart into the recovery options of Windows |
-
-Each of these can be handed back to Windows in the settings.
 
 Turn on *Settings → Bar → Floating panels* to open Start, search, quick settings and other panels above the bar without moving its icons.
 If the bar is at the top, panels open below it. Turn the switch off to let the islands expand again.
@@ -163,8 +174,10 @@ Replacing a part of the system is only acceptable if it can never leave you with
 
 ## Getting it
 
-Download `smooth.exe` from the [latest release](https://github.com/huuduy117/smooth/releases/latest), or `smooth-arm64.exe` for a PC with
-an ARM processor. It is one file:
+For Windows 11 x64, download [smooth.exe](https://github.com/huuduy117/smooth/releases/download/v0.7.3/smooth.exe)
+from [Smooth 0.7.3](https://github.com/huuduy117/smooth/releases/tag/v0.7.3). The executable runs on its own.
+For Windows 11 on ARM, the most recent native build is [smooth-arm64.exe from 0.7.2](https://github.com/huuduy117/smooth/releases/download/v0.7.2/smooth-arm64.exe).
+It predates the Antigravity and Left Alt+Space features.
 
 ```
 smooth.exe --try        beside the Windows taskbar, no keys taken
@@ -177,25 +190,20 @@ The last one is also a button under *Settings → General* while Smooth is not i
 The file is not signed, so Windows may warn about it the first time. To build it yourself, get [Rust](https://rustup.rs) and the
 Visual Studio C++ build tools, and run `cargo build --release`; the program is then in `target\release`.
 
-**If Microsoft Defender calls it a trojan**, first check that your file is the published one. In PowerShell, this should print the sum
-that the [release page](https://github.com/huuduy117/smooth/releases) shows next to the file:
+**Verify the download.** Smooth 0.7.3 was built locally and has no GitHub build attestation.
+Run this command in PowerShell and compare the result with the entry for `smooth.exe` in
+[SHA256SUMS.txt](https://github.com/huuduy117/smooth/releases/download/v0.7.3/SHA256SUMS.txt).
 
 ```
 (Get-FileHash .\smooth.exe -Algorithm SHA256).Hash
 ```
 
-If it differs, do not run the file. If it is the same, you have the published file, and Microsoft can look at it again: send it as
-a [suspected false alarm](https://www.microsoft.com/wdsi/filesubmission), with the name Defender gave. Names that end in `!ml` come from
-machine learning and not from a known virus, but only Microsoft can take the detection back. Please leave Defender switched on.
-
-From 0.6.0 on, each release also carries a proof that GitHub built it from this source:
-`gh attestation verify smooth.exe -R huuduy117/smooth`.
+If the hashes differ, do not run the file. A match confirms that the file matches the published download.
+If Microsoft Defender flags it, leave Defender on and [submit the file to Microsoft for review](https://www.microsoft.com/wdsi/filesubmission).
 
 `--quit` ends it, and `--uninstall` (or *Installed apps* in Windows) removes it, with everything it added elsewhere. Settings, to-dos and the rest live in
 `%LOCALAPPDATA%\Smooth`; `config.toml` can be edited by hand, and a change counts as soon as the file is saved. They are only deleted if you say so.
 *Settings → Privacy* writes the settings into a file for another PC, and reads them from one.
-
-Needs Windows 11, on x64 or ARM64. It is made on build 26300 and used on others.
 
 **Updates** are opt-in. Enable periodic checks under *Settings → About* or check manually.
 Smooth checks releases from [huuduy117/smooth](https://github.com/huuduy117/smooth/releases). Choose *Update now* to install a release.
@@ -245,7 +253,7 @@ A program in the place of the taskbar sees more than most. None of this leaves y
 
 - **Keys.** To answer <kbd>Win</kbd>, <kbd>Alt</kbd>+<kbd>Tab</kbd>, <kbd>Win</kbd>+<kbd>V</kbd> and the volume keys before Windows does, every key passes through
   [a hook](crates/platform/src/keys.rs), which some virus scanners warn about. It knows which keys are down, picks out its shortcuts and lets the rest through;
-  only while the window switcher is open it takes what you type there. It is gone once the Windows key, Alt+Tab, the volume keys, Win+V and *Small changes*
+  only while the window switcher is open it takes what you type there. It is gone once the Windows key, Alt+Tab, Left Alt+Space, the volume keys, Win+V and *Small changes*
   are switched off. The colour picker has one of its own while you choose.
 - **Sound.** While the wave of the music is on the screen, Smooth measures what the speakers play. Nothing is kept but the height of five bars. It never
   records a microphone or a camera, and only asks Windows which programs do.
@@ -254,6 +262,32 @@ A program in the place of the taskbar sees more than most. None of this leaves y
 - **Files of others.** The list of notifications of Windows, the recent files, the names of new downloads if you want to be told, the lists of games of Steam, and
   what T3 Code, the Claude app, Codex, Copilot, OpenCode and Orca keep about limits and sessions. Changed are only the status line of Claude Code when you connect it, with a copy of the old
   file beside it, and the shortcut to a recent file that you take off the list.
+
+## Antigravity limits
+
+1. Install the Antigravity CLI and sign in. Run `agy usage --json` in PowerShell to check which model groups your account reports.
+2. Open *Settings → AI limits* and turn on *Ask Antigravity for its limits*. Keep the page open while Smooth gets the first report.
+3. Under *Accounts*, select *On the bar* for both **Gemini Models** and **Claude and GPT models**. Each group has its own
+   setting. Choose *In the panel* or *Hidden* for any group you want to leave off the bar.
+
+Under *How much to show*, choose *Names too* to tell the groups apart on the bar. Turn on *Session and week together*
+to see both the five-hour and weekly limits. These settings apply to all AI accounts. Click the AI limits island to see reset times.
+
+Smooth runs `agy usage --json` in the background using the CLI's existing sign-in. It checks at most once every 10 minutes
+while the AI limits panel or settings page is open, or every 30 minutes when only the bar is visible.
+If no groups appear, check that `agy.exe` is on your PATH or in `%LOCALAPPDATA%\agy\bin` and that the command returns limits.
+
+If you prefer editing `%LOCALAPPDATA%\Smooth\config.toml`, merge these keys into the matching sections.
+Keep any other accounts you already have there.
+
+```toml
+[ai]
+ask_antigravity = true
+
+[ai.accounts]
+"antigravity:gemini" = "bar"
+"antigravity:3p" = "bar"
+```
 
 ## Several accounts of Claude Code
 
@@ -289,7 +323,8 @@ Where you pay by use there is no share, only what is left. Give that instead, or
 service stand together. What [DeepSeek](https://api-docs.deepseek.com/api/get-user-balance/) and
 [OpenRouter](https://openrouter.ai/docs/api/api-reference/credits/get-remaining-credits) answer to a question for the balance is understood as
 it is: a script that asks them every now and then and saves the answer is enough. The key stays with that script; Smooth has no place for one,
-and it does not belong into an address either. What `agy usage --json` of Antigravity prints is understood in the same way, and Smooth can also ask `agy` directly if you switch on *Ask Antigravity for its limits* under *Settings → AI limits*.
+and it does not belong into an address either. You can also save the output of `agy usage --json` to a file and select it here.
+For automatic checks, see [Antigravity limits](#antigravity-limits).
 
 ## Known limits
 
