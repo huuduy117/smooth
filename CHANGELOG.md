@@ -3,6 +3,17 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.3
+
+### AI limits
+
+- Smooth can now ask the Antigravity CLI for your remaining limits. In Settings, open AI limits and turn on
+  “Ask Antigravity for its limits”. You can show Gemini and Claude/GPT separately on the bar.
+
+### File search
+
+- You can now use Left Alt+Space to search files with Everything. This shortcut is off by default.
+
 ## 0.7.2
 
 ### Privacy
