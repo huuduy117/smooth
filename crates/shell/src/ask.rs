@@ -1,4 +1,4 @@
-//! Asks Claude Code and Codex how much of their limits is used. What they write down by themselves only changes while they are used in a
+//! Asks Claude Code, Codex and Antigravity how much of their limits is used. What they write down by themselves only changes while they are used in a
 //! terminal. They sign in by themselves; Smooth sees percentages and times.
 use smooth_core::usage::{self, Plan, Report};
 use smooth_platform::ask::{talk, Next};
@@ -18,6 +18,7 @@ const WATCH: i64 = 1800;
 pub enum Who {
     Claude,
     Codex,
+    Antigravity,
 }
 /// How the last question went.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -49,12 +50,12 @@ struct Memory {
     /// When it was last asked, however that went.
     at: Option<i64>,
     outcome: Outcome,
-    plan: Option<Plan>,
+    plans: Vec<Plan>,
 }
-static MEMORY: [Mutex<Memory>; 2] = [const { Mutex::new(Memory::NEW) }; 2];
+static MEMORY: [Mutex<Memory>; 3] = [const { Mutex::new(Memory::NEW) }; 3];
 
 impl Memory {
-    const NEW: Memory = Memory { at: None, outcome: Outcome::None, plan: None };
+    const NEW: Memory = Memory { at: None, outcome: Outcome::None, plans: vec![] };
     /// Whether to ask now. `seen`: how old the newest numbers are, whoever they come from.
     fn due(&self, now: i64, seen: Option<i64>, by: Audience) -> bool {
         let within = |time: i64| [self.at, seen].into_iter().flatten().any(|t| (0..time).contains(&(now - t)));
@@ -68,7 +69,7 @@ impl Memory {
     fn heard(&mut self, answer: Result<Report, Outcome>) {
         self.outcome = match answer {
             Ok(Report::Limits(p)) => {
-                self.plan = Some(p);
+                self.plans = p;
                 Outcome::Limits
             }
             Ok(Report::Nothing) => Outcome::Nothing,
@@ -79,9 +80,9 @@ impl Memory {
 }
 
 /// What is known from asking so far.
-pub fn known(who: Who) -> (Option<Plan>, Outcome) {
+pub fn known(who: Who) -> (Vec<Plan>, Outcome) {
     let m = MEMORY[who as usize].lock().unwrap();
-    (m.plan.clone(), m.outcome)
+    (m.plans.clone(), m.outcome)
 }
 /// It was switched off, or somebody else has signed in: the next question is the first again. Unless questions cost something.
 pub fn forget(who: Who) {
@@ -104,6 +105,7 @@ pub fn ask(who: Who, seen: Option<i64>, by: Audience) -> bool {
     let answer = match who {
         Who::Claude => find_claude().and_then(|exe| claude(&exe, &util::data_dir(), PATIENCE)),
         Who::Codex => find_codex().ok_or(Outcome::Missing).and_then(|exe| codex(&exe, &util::data_dir(), PATIENCE)),
+        Who::Antigravity => find_antigravity().ok_or(Outcome::Missing).and_then(|exe| antigravity(&exe, &util::data_dir(), PATIENCE)),
     };
     MEMORY[who as usize].lock().unwrap().heard(answer);
     true
@@ -146,6 +148,23 @@ fn codex(exe: &Path, dir: &Path, time: Duration) -> Result<Report, Outcome> {
         }
     });
     done.ok().and(answer).ok_or(Outcome::Silent)
+}
+
+/// Antigravity CLI answers `agy usage --json` directly, without starting a conversation.
+const AGY_QUESTION: [&str; 2] = ["usage", "--json"];
+
+fn antigravity(exe: &Path, dir: &Path, time: Duration) -> Result<Report, Outcome> {
+    let mut all = String::new();
+    let done = talk(exe, &AGY_QUESTION, dir, time, None, |line| {
+        all += line;
+        all.push('\n');
+        Next::Listen
+    });
+    match (usage::antigravity_report(&all, util::now()), done) {
+        (Report::Nothing, Err(_) | Ok(false)) => Err(Outcome::Silent),
+        (Report::Nothing, Ok(true)) if all.trim().is_empty() => Err(Outcome::Silent),
+        (r, _) => Ok(r),
+    }
 }
 
 /// The newest Claude Code on this computer.
@@ -228,6 +247,18 @@ fn below(dir: PathBuf, deep: u32, found: &mut Vec<PathBuf>) {
     }
 }
 
+/// The Antigravity CLI (`agy`) that was installed last.
+fn find_antigravity() -> Option<PathBuf> {
+    let mut dirs = commands();
+    dirs.extend(var("LOCALAPPDATA").map(|l| l.join(r"agy\bin")));
+    dirs.extend(var("USERPROFILE").map(|h| h.join(r".gemini\antigravity\bin")));
+    dirs.extend(var("APPDATA").map(|d| d.join(r"Antigravity\bin")));
+    antigravity_in(&dirs)
+}
+fn antigravity_in(dirs: &[PathBuf]) -> Option<PathBuf> {
+    dirs.iter().map(|d| d.join("agy.exe")).filter(|p| p.is_file()).filter_map(|p| Some((p.metadata().ok()?.modified().ok()?, p))).max().map(|x| x.1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -236,7 +267,7 @@ mod tests {
 
     #[test]
     fn asks_only_when_it_is_worth_it() {
-        let due = |at, outcome, seen, by| Memory { at, outcome, plan: None }.due(5000, seen, by);
+        let due = |at, outcome, seen, by| Memory { at, outcome, plans: vec![] }.due(5000, seen, by);
         assert!(due(None, Outcome::None, None, Audience::Bar) && due(None, Outcome::None, Some(4000), Audience::Panel));
         assert!(!due(None, Outcome::None, None, Audience::Nobody), "nobody sees it");
         assert!(!due(None, Outcome::None, Some(4500), Audience::Panel), "somebody else has just told");
@@ -299,7 +330,7 @@ Start-Sleep 300"#;
         let (exe, dir) = fake("codex", "powershell -NoProfile -ExecutionPolicy Bypass -File \"%~dp0fake.ps1\"");
         std::fs::write(dir.join("fake.ps1"), script).unwrap();
         let Ok(Report::Limits(p)) = codex(&exe, &dir, LONG) else { panic!("no limits") };
-        assert_eq!((p.id.as_str(), p.windows[0].used), ("codex", 19.0));
+        assert_eq!((p.len(), p[0].id.as_str(), p[0].windows[0].used), (1, "codex", 19.0));
         let said = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap();
         assert!(said("a.txt").contains(r#""method":"initialize""#));
         assert_eq!(said("b.txt").trim(), r#"{"method":"initialized"}{"id":2,"method":"account/rateLimits/read"}"#);
@@ -321,6 +352,50 @@ Start-Sleep 300"#;
         let mut found = vec![];
         below(dir.clone(), 8, &mut found);
         assert_eq!(found, [deep.join("codex.exe")]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+    #[test]
+    fn talks_with_antigravity() {
+        let ok = r#"{"status":"SUCCESS","num_turns":0,"command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-5h","window":"5h","remaining_fraction":0.75}]},{"name":"Claude and GPT models","buckets":[{"id":"3p-weekly","window":"weekly","remaining_fraction":0.5}]}]}}}"#;
+        let (exe, dir) = fake("agy-ok", &format!("echo %*>>\"%~dp0asked.txt\"\r\necho {ok}"));
+        let Ok(Report::Limits(p)) = antigravity(&exe, &dir, LONG) else { panic!("no limits") };
+        assert_eq!(p.iter().map(|p| (p.id.as_str(), p.windows[0].used)).collect::<Vec<_>>(), [("antigravity:gemini", 25.0), ("antigravity:3p", 50.0)]);
+        assert_eq!(std::fs::read_to_string(dir.join("asked.txt")).unwrap().trim(), "usage --json");
+        let _ = std::fs::remove_dir_all(dir);
+
+        let (exe, dir) = fake("agy-no", r#"echo {"status":"ERROR","num_turns":0}"#);
+        assert_eq!(antigravity(&exe, &dir, LONG), Ok(Report::Nothing));
+        let _ = std::fs::remove_dir_all(dir);
+
+        let (exe, dir) = fake("agy-spent", r#"echo {"status":"SUCCESS","num_turns":1}"#);
+        let mut m = Memory::NEW;
+        for now in [10_000, 20_000] {
+            if m.due(now, None, Audience::Panel) {
+                m.at = Some(now);
+                m.heard(antigravity(&exe, &dir, LONG));
+            }
+        }
+        assert_eq!(m.outcome, Outcome::Spent);
+        let _ = std::fs::remove_dir_all(dir);
+
+        let (exe, dir) = fake("agy-empty", "rem");
+        assert_eq!(antigravity(&exe, &dir, LONG), Err(Outcome::Silent));
+        let _ = std::fs::remove_dir_all(dir);
+
+        let (exe, dir) = fake("agy-hangs", "powershell -NoProfile -Command \"Start-Sleep 300\"");
+        assert_eq!(antigravity(&exe, &dir, Duration::from_secs(2)), Err(Outcome::Silent));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+    #[test]
+    fn finds_antigravity_in_its_folders() {
+        let (_, dir) = fake("agy-find", "");
+        let a = dir.join("a");
+        let b = dir.join("b");
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        assert_eq!(antigravity_in(&[a.clone(), b.clone()]), None);
+        std::fs::write(a.join("agy.exe"), "x").unwrap();
+        assert_eq!(antigravity_in(&[a.clone(), b.clone()]), Some(a.join("agy.exe")));
         let _ = std::fs::remove_dir_all(dir);
     }
 }

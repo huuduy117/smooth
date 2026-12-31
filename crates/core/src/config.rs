@@ -1059,9 +1059,11 @@ pub struct Ai {
     /// Read what the Claude app and Claude Code tell.
     pub claude: bool,
     pub codex: bool,
-    /// Ask Claude Code itself, which starts it for a moment. The same for Codex.
+    /// Ask Claude Code itself, which starts it for a moment. The same for Codex and Antigravity.
     pub ask_claude: bool,
     pub ask_codex: bool,
+    #[serde(alias = "antigravity")]
+    pub ask_antigravity: bool,
     /// Read what Orca writes down.
     pub orca: bool,
     /// Files and https addresses with numbers of one's own.
@@ -1318,6 +1320,7 @@ impl Default for Ai {
             codex: false,
             ask_claude: false,
             ask_codex: false,
+            ask_antigravity: false,
             orca: false,
             sources: vec![],
             number: Number::Fullest,
@@ -1501,7 +1504,7 @@ mod tests {
             assert!(!(c.reads_notifications() || c.feeds.clipboard || c.alerts.shots || c.search.recent));
             assert!(c.feeds.skip_secrets);
             let ai = &c.ai;
-            assert!(!(ai.t3 || ai.claude || ai.codex || ai.orca || ai.ask_claude || ai.ask_codex));
+            assert!(!(ai.t3 || ai.claude || ai.codex || ai.orca || ai.ask_claude || ai.ask_codex || ai.ask_antigravity));
         }
         let c = Config::parse("[general]\nupdates = true\n[feeds]\nclipboard = true\n[ai]\ncodex = true");
         assert!(c.general.updates && c.feeds.clipboard && c.ai.codex);
@@ -1881,7 +1884,15 @@ mod tests {
     #[test]
     fn no_program_is_asked_unless_somebody_wants_it() {
         let ai = |s: &str| Config::parse(s).ai;
-        assert!(!ai("[ai]\ncodex = false\n").ask_claude && !ai("").ask_codex && !ai("").orca && ai("[ai]\nask_codex = true\n").ask_codex);
+        assert!(
+            !ai("[ai]\ncodex = false\n").ask_claude
+                && !ai("").ask_codex
+                && !ai("").ask_antigravity
+                && !ai("").orca
+                && ai("[ai]\nask_codex = true\n").ask_codex
+                && ai("[ai]\nask_antigravity = true\n").ask_antigravity
+                && ai("[ai]\nantigravity = true\n").ask_antigravity
+        );
     }
     #[test]
     fn limits_count_down_unless_told_otherwise() {

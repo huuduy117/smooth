@@ -130,7 +130,7 @@ fn plan_limits() {
         ],
         |t| {
             if let usage::Report::Limits(p) = usage::claude_report(t, 0) {
-                look(p)
+                p.into_iter().for_each(look)
             }
         },
     );
@@ -140,7 +140,17 @@ fn plan_limits() {
         ],
         |t| {
             if let Ok(usage::Report::Limits(p)) = serde_json::from_str(t).map(|v| usage::codex_report(&v, 0)) {
-                look(p)
+                p.into_iter().for_each(look)
+            }
+        },
+    );
+    feed(
+        &[
+            r#"{"status":"SUCCESS","num_turns":0,"command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-5h","window":"5h","remaining_fraction":0.76,"reset_time":"2026-12-26T17:53:51Z"}]}]}}}"#,
+        ],
+        |t| {
+            if let usage::Report::Limits(p) = usage::antigravity_report(t, 0) {
+                p.into_iter().for_each(look)
             }
         },
     );

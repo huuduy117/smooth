@@ -8,7 +8,7 @@ const MONTH: i64 = 30 * DAY;
 /// What came of asking.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Report {
-    Limits(Plan),
+    Limits(Vec<Plan>),
     /// An answer, but with no limits: not signed in with a plan, or too old to give them in this form.
     Nothing,
     /// The question was taken for a conversation, which counts towards the limits. Never ask again.
@@ -17,17 +17,17 @@ pub enum Report {
 fn report(id: &str, name: &str, windows: Vec<Window>, seen: i64) -> Report {
     match windows.is_empty() {
         true => Report::Nothing,
-        false => Report::Limits(Plan { id: id.into(), name: name.into(), maker: name.into(), windows, seen, ..Default::default() }),
+        false => Report::Limits(vec![Plan { id: id.into(), name: name.into(), maker: name.into(), windows, seen, ..Default::default() }]),
     }
+}
+fn spent(v: &Value) -> bool {
+    let more = |p: &str| v.pointer(p).and_then(Value::as_f64).is_some_and(|n| n > 0.0);
+    more("/num_turns") || more("/total_cost_usd") || more("/message/usage/output_tokens")
 }
 
 /// The answer of Claude Code to `/usage`, one JSON object per line. It may have been cut off.
 pub fn claude_report(jsonl: &str, seen: i64) -> Report {
     let lines: Vec<Value> = jsonl.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
-    let spent = |v: &Value| {
-        let more = |p: &str| v.pointer(p).and_then(Value::as_f64).is_some_and(|n| n > 0.0);
-        more("/num_turns") || more("/total_cost_usd") || more("/message/usage/output_tokens")
-    };
     if lines.iter().any(spent) {
         return Report::Spent;
     }
@@ -94,6 +94,39 @@ pub fn codex_report(answer: &Value, seen: i64) -> Report {
     report("codex", "Codex", windows.into_iter().flatten().collect(), seen)
 }
 
+/// The answer of Antigravity CLI to `agy usage --json`.
+pub fn antigravity_report(text: &str, seen: i64) -> Report {
+    let parsed =
+        serde_json::from_str::<Value>(text.trim()).ok().or_else(|| text.find('{').zip(text.rfind('}')).filter(|(a, b)| a < b).and_then(|(a, b)| serde_json::from_str::<Value>(&text[a..=b]).ok()));
+    let Some(v) = parsed else { return Report::Nothing };
+    if spent(&v) {
+        return Report::Spent;
+    }
+    if v.get("status").and_then(Value::as_str).is_some_and(|s| s != "SUCCESS") {
+        return Report::Nothing;
+    }
+    let plans = super::saved::antigravity_groups(&v, |g, name| format!("antigravity:{}", antigravity_pool(g).unwrap_or(name)), seen);
+    if plans.is_empty() {
+        Report::Nothing
+    } else {
+        Report::Limits(plans)
+    }
+}
+/// The pool name shared by a group's buckets (e.g. `gemini-5h` and `gemini-weekly` -> `gemini`), matching Orca's ids.
+fn antigravity_pool(group: &Value) -> Option<&str> {
+    const SUFFIXES: [&str; 8] = ["weekly", "5h", "session", "daily", "monthly", "7d", "primary", "secondary"];
+    let mut found: Option<&str> = None;
+    for b in group.get("buckets")?.as_array()? {
+        let Some(id) = b.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()) else { continue };
+        let pool = SUFFIXES.iter().find_map(|s| id.strip_suffix(s).and_then(|p| p.strip_suffix(['-', '_']))).filter(|p| !p.is_empty())?;
+        if found.is_some_and(|f| f != pool) {
+            return None;
+        }
+        found = Some(pool);
+    }
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::merge;
@@ -118,12 +151,12 @@ mod tests {
     #[test]
     fn reads_what_claude_code_reports() {
         let Report::Limits(p) = claude_report(&told(), 9) else { panic!() };
-        assert_eq!((p.id.as_str(), p.maker.as_str(), p.seen), ("claude", "Claude", 9));
-        assert_eq!(p.windows[..2], [win(32.0, DAY + 16200, 5 * 3600), win(41.5, 4 * DAY + 25200, 7 * DAY)]);
-        assert_eq!((p.windows.len(), p.windows[2].label.as_str(), p.windows[2].used, p.windows[2].resets_at), (3, "Opus", 7.0, 0), "a limit on something without a name is left out");
+        assert_eq!((p.len(), p[0].id.as_str(), p[0].maker.as_str(), p[0].seen), (1, "claude", "Claude", 9));
+        assert_eq!(p[0].windows[..2], [win(32.0, DAY + 16200, 5 * 3600), win(41.5, 4 * DAY + 25200, 7 * DAY)]);
+        assert_eq!((p[0].windows.len(), p[0].windows[2].label.as_str(), p[0].windows[2].used, p[0].windows[2].resets_at), (3, "Opus", 7.0, 0), "a limit on something without a name is left out");
         // It is the account the status line tells about, and the newer of the two counts.
         let line = super::super::claude(r#"{"rate_limits":{"five_hour":{"used_percentage":1,"resets_at":1}}}"#, 8).unwrap();
-        assert_eq!(merge(vec![line, p.clone()]), [p]);
+        assert_eq!(merge(vec![line, p[0].clone()]), p);
     }
     #[test]
     fn a_report_without_limits_is_nothing() {
@@ -146,9 +179,9 @@ mod tests {
         let of = |extra: &str| claude_report(&format!(r#"{{"usage_report":{{"rate_limits":{{"limits":[],"extra_usage":{extra}}}}}}}"#), 0);
         let on = r#"{"is_enabled":true,"monthly_limit":100000,"used_credits":25000,"utilization":25.0,"currency":"USD"}"#;
         let Report::Limits(p) = of(on) else { panic!() };
-        assert_eq!(p.windows, [Window { worth: Money::new(1000.0, "USD"), ..win(25.0, 0, MONTH) }]);
+        assert_eq!(p[0].windows, [Window { worth: Money::new(1000.0, "USD"), ..win(25.0, 0, MONTH) }]);
         let Report::Limits(p) = of(r#"{"is_enabled":true,"utilization":104.2}"#) else { panic!() };
-        assert_eq!(p.windows, [win(100.0, 0, MONTH)], "without the amounts only the share is known");
+        assert_eq!(p[0].windows, [win(100.0, 0, MONTH)], "without the amounts only the share is known");
         for none in [&on.replace("true", "false"), r#"{"is_enabled":true,"monthly_limit":null,"utilization":null}"#, "null"] {
             assert_eq!(of(none), Report::Nothing, "{none}");
         }
@@ -160,7 +193,7 @@ mod tests {
             r#"{"limitId":"codex","primary":{"usedPercent":19,"windowDurationMins":300,"resetsAt":700},"secondary":{"usedPercent":3,"windowDurationMins":null,"resetsAt":null},"credits":null}"#;
         let model = r#"{"limitId":"codex_other","primary":{"usedPercent":99}}"#;
         let Report::Limits(p) = of(&format!(r#"{{"rateLimits":{model},"rateLimitsByLimitId":{{"codex":{limits},"codex_other":{model}}}}}"#)) else { panic!() };
-        assert_eq!((p.id.as_str(), p.seen, &p.windows[..]), ("codex", 9, &[win(19.0, 700, 18000), win(3.0, 0, 7 * DAY)][..]));
+        assert_eq!((p.len(), p[0].id.as_str(), p[0].seen, &p[0].windows[..]), (1, "codex", 9, &[win(19.0, 700, 18000), win(3.0, 0, 7 * DAY)][..]));
         // Older versions only have the one.
         assert_eq!(of(&format!(r#"{{"rateLimits":{limits}}}"#)), Report::Limits(p));
         for none in ["null", "{}", r#"{"rateLimits":{"primary":null,"secondary":null}}"#, &format!(r#"{{"rateLimits":{model}}}"#)] {
@@ -171,9 +204,51 @@ mod tests {
     fn codex_can_have_a_limit_on_spending() {
         let of = |l: &str| codex_report(&serde_json::from_str(&format!(r#"{{"rateLimits":{{"primary":null,"individualLimit":{l}}}}}"#)).unwrap(), 0);
         let Report::Limits(p) = of(r#"{"unit":"usd","used":"12.50","limit":"50","remainingPercent":75,"resetsAt":900}"#) else { panic!() };
-        assert_eq!(p.windows, [Window { worth: Money::new(50.0, "USD"), ..win(25.0, 900, MONTH) }]);
+        assert_eq!(p[0].windows, [Window { worth: Money::new(50.0, "USD"), ..win(25.0, 900, MONTH) }]);
         assert_eq!(of(r#"{"unit":"usd","used":"12.50","limit":"unlimited","remainingPercent":100}"#), Report::Nothing);
         let Report::Limits(p) = of(r#"{"used":"1","limit":"0"}"#) else { panic!() };
-        assert_eq!(p.windows[0].used, 100.0, "none at all is none left");
+        assert_eq!(p[0].windows[0].used, 100.0, "none at all is none left");
+    }
+    #[test]
+    fn reads_what_antigravity_reports() {
+        let json = r#"{"conversation_id":"","status":"SUCCESS","duration_seconds":0,"num_turns":0,"command":{"name":"usage","data":{"groups":[
+            {"name":"Gemini Models","buckets":[{"id":"gemini-weekly","window":"weekly","remaining_fraction":0.25,"reset_time":"1970-01-02T00:00:00Z"},{"id":"gemini-5h","window":"5h","remaining_fraction":0.75}]},
+            {"name":"Claude and GPT models","buckets":[{"id":"3p-weekly","window":"weekly","remaining_fraction":1},{"id":"3p-5h"}]},
+            {"name":"Other Models","buckets":[{"window":"5h","remaining_fraction":0.6}]},
+            {"name":"Empty","buckets":[]}
+        ]}}}"#;
+        let Report::Limits(p) = antigravity_report(&format!("notice\n{json}\n"), 9) else { panic!() };
+        assert_eq!(
+            p.iter().map(|p| (p.id.as_str(), p.name.as_str(), p.maker.as_str(), p.seen)).collect::<Vec<_>>(),
+            [("antigravity:gemini", "Gemini Models", "Antigravity", 9), ("antigravity:3p", "Claude and GPT models", "Antigravity", 9), ("antigravity:Other Models", "Other Models", "Antigravity", 9)]
+        );
+        assert_eq!((&p[0].windows[..], &p[1].windows[..]), (&[win(25.0, 0, 18000), win(75.0, DAY, 7 * DAY)][..], &[win(0.0, 0, 7 * DAY)][..]));
+        // Merges with Orca's Antigravity readings by matching pool id.
+        let orca = super::super::orca(r#"{"series":{"local|antigravity|default|gemini-5h":{"windowMinutes":300,"points":[[5,10,2000]]}}}"#);
+        let merged = merge([orca, vec![p[0].clone()]].concat());
+        assert_eq!((merged.len(), merged[0].id.as_str(), merged[0].seen, merged[0].windows[0].used), (1, "antigravity:gemini", 9, 25.0));
+    }
+    #[test]
+    fn antigravity_report_without_limits_is_nothing() {
+        for t in [
+            "",
+            "error: not signed in",
+            "{}",
+            r#"{"status":"ERROR","num_turns":0}"#,
+            r#"{"status":"SUCCESS","num_turns":0,"command":{"name":"usage","data":{"groups":[]}}}"#,
+            r#"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini","buckets":[{"window":"5h"}]}]}}}"#,
+        ] {
+            assert_eq!(antigravity_report(t, 0), Report::Nothing, "{t}");
+        }
+    }
+    #[test]
+    fn antigravity_notices_when_asking_was_not_free() {
+        for t in [
+            r#"{"status":"SUCCESS","num_turns":1,"command":{"name":"usage","data":{"groups":[]}}}"#,
+            r#"{"status":"SUCCESS","num_turns":0,"total_cost_usd":0.01}"#,
+            r#"{"message":{"usage":{"output_tokens":3}}}"#,
+        ] {
+            assert_eq!(antigravity_report(t, 0), Report::Spent, "{t}");
+        }
     }
 }

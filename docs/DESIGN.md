@@ -482,12 +482,11 @@ folder. A session that waits keeps repeating the limits it heard last, so a read
 The symbols of services (`views/marks.rs`) are outlines of Simple Icons, which are in the public domain (CC0), as short lists of points and always in the
 colour of the text. A service without one has its first letter. Where its program is installed, the panel shows the icon of that.
 
-Claude Code and Codex can be asked for the numbers of right now (`shell/ask.rs`, two switches, both off at first). Codex is asked through the server it brings
-for editors, `codex app-server`. Claude Code is asked `/usage`, which it answers by itself, with `--safe-mode` so that hooks and plugins stay out of it; if the
-answer ever says that it cost something, it is not asked again until Smooth starts anew. Both only while somebody can see the numbers: at most every ten minutes while the panel is open, every
+Claude Code, Codex and Antigravity can be asked for the numbers of right now (`shell/ask.rs`, three switches, all off at first). Codex is asked through the server it brings
+for editors, `codex app-server`. Claude Code is asked `/usage`, which it answers by itself, with `--safe-mode` so that hooks and plugins stay out of it; Antigravity is asked `agy usage --json`. If the
+answer ever says that it cost something, it is not asked again until Smooth starts anew. All three only while somebody can see the numbers: at most every ten minutes while the panel is open, every
 thirty while they are only on the bar, and not when a file has newer ones. `platform/ask.rs` starts them without a window and gives them thirty seconds. They
-live in a job that ends them with everything they started. Neither the keys they sign in with nor the addresses they call are any business of Smooth: a service that has no such
-command, or whose terms do not allow another program to start it, is left out.
+live in a job that ends them with everything they started. Neither the keys they sign in with nor the addresses they call are any business of Smooth.
 
 The agents of T3 Code come from its database, `userdata/statev2.sqlite`. It is opened read-only and only for the length of one query (3 ms on a
 database of 1.2 GB), because T3 Code replaces the file when it tidies up, and only after its write-ahead log has changed. The query asks for
